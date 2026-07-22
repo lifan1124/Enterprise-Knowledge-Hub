@@ -1,0 +1,27 @@
+import { FormEvent, useEffect, useState } from "react";
+import { KeyRound, Save, UserPlus, UsersRound } from "lucide-react";
+
+import { createManagedUser, getUsers, resetManagedUserPassword, updateManagedUser } from "../api/users";
+import { ApiError } from "../api/client";
+import { useToast } from "../contexts/ToastContext";
+import type { UserPublic } from "../types/api";
+
+const roleLabels = { member: "普通成员", editor: "编辑者", admin: "管理员" };
+
+function UserManagementPage() {
+  const [users, setUsers] = useState<UserPublic[]>([]);
+  const [name, setName] = useState(""); const [email, setEmail] = useState(""); const [password, setPassword] = useState(""); const [role, setRole] = useState<UserPublic["role"]>("member");
+  const [resetUserId, setResetUserId] = useState<string | null>(null); const [resetPassword, setResetPassword] = useState("");
+  const [error, setError] = useState(""); const [isLoading, setIsLoading] = useState(true); const [isSubmitting, setIsSubmitting] = useState(false);
+  const { notify } = useToast();
+
+  useEffect(() => { getUsers().then(setUsers).catch((requestError: unknown) => setError(requestError instanceof ApiError && requestError.status === 403 ? "当前账号没有用户管理权限。" : "用户列表加载失败。 ")).finally(() => setIsLoading(false)); }, []);
+  function replaceUser(updatedUser: UserPublic) { setUsers((current) => current.map((user) => user.id === updatedUser.id ? updatedUser : user)); }
+  async function handleCreate(event: FormEvent<HTMLFormElement>) { event.preventDefault(); setError(""); setIsSubmitting(true); try { const newUser = await createManagedUser({ name, email, password, role }); setUsers((current) => [...current, newUser]); setName(""); setEmail(""); setPassword(""); setRole("member"); notify("用户创建成功，该账号可以立即登录。"); } catch (requestError) { setError(requestError instanceof ApiError ? requestError.message : "创建用户失败，请稍后再试。"); } finally { setIsSubmitting(false); } }
+  async function saveUser(user: UserPublic) { try { replaceUser(await updateManagedUser(user.id, { role: user.role, is_active: user.is_active })); notify("用户设置已保存。"); } catch (requestError) { setError(requestError instanceof ApiError ? requestError.message : "用户设置保存失败。"); } }
+  async function handleReset(event: FormEvent<HTMLFormElement>) { event.preventDefault(); if (!resetUserId) return; try { await resetManagedUserPassword(resetUserId, resetPassword); setResetPassword(""); setResetUserId(null); notify("用户密码已重置。"); } catch (requestError) { setError(requestError instanceof ApiError ? requestError.message : "密码重置失败。"); } }
+
+  return <div className="page-container users-page"><header className="page-header"><div><p className="page-kicker">系统管理</p><h1>用户管理</h1><p>维护用户账号、角色、启用状态和初始密码。</p></div></header>{error && <p className="page-error">{error}</p>}{isLoading && <p className="page-loading">正在加载用户列表...</p>}{!isLoading && users.length > 0 && <section className="users-table-wrap"><div className="list-summary">共 {users.length} 位用户</div><div className="users-table managed-users-table" role="table"><div className="users-table-head" role="row"><span>姓名</span><span>邮箱</span><span>角色</span><span>状态</span><span>操作</span></div>{users.map((user) => <div className="users-table-row" role="row" key={user.id}><strong>{user.name}</strong><span>{user.email}</span><select value={user.role} onChange={(event) => replaceUser({ ...user, role: event.target.value as UserPublic["role"] })}>{Object.entries(roleLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select><label className="status-switch"><input type="checkbox" checked={user.is_active} onChange={(event) => replaceUser({ ...user, is_active: event.target.checked })} /><span>{user.is_active ? "启用" : "已禁用"}</span></label><div className="user-row-actions"><button className="icon-command" type="button" title="保存用户设置" aria-label="保存用户设置" onClick={() => saveUser(user)}><Save size={16} /></button><button className="icon-command" type="button" title="重置密码" aria-label="重置密码" onClick={() => setResetUserId(user.id)}><KeyRound size={16} /></button></div></div>)}</div></section>}{resetUserId && <form className="password-reset-form" onSubmit={handleReset}><div className="section-title"><KeyRound size={20} /><h2>重置用户密码</h2></div><label>新密码<input type="password" minLength={8} value={resetPassword} required onChange={(event) => setResetPassword(event.target.value)} /></label><div><button className="secondary-button" type="button" onClick={() => setResetUserId(null)}>取消</button><button className="primary-button" type="submit">确认重置</button></div></form>}<form className="user-create-form" onSubmit={handleCreate}><div className="section-title"><UserPlus size={20} /><h2>创建用户</h2></div><div className="form-row"><label>姓名<input value={name} maxLength={50} required onChange={(event) => setName(event.target.value)} /></label><label>邮箱<input type="email" value={email} required onChange={(event) => setEmail(event.target.value)} /></label></div><div className="form-row"><label>初始密码<input type="password" minLength={8} value={password} required onChange={(event) => setPassword(event.target.value)} /></label><label>角色<select value={role} onChange={(event) => setRole(event.target.value as UserPublic["role"])}>{Object.entries(roleLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label></div><button className="primary-button" type="submit" disabled={isSubmitting}><UsersRound size={18} />{isSubmitting ? "正在创建..." : "创建用户"}</button></form></div>;
+}
+
+export default UserManagementPage;
